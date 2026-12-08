@@ -17,7 +17,7 @@ def test_prediction_shape(client, auth, trip):
     body = client.post("/predict", json=trip, headers=auth).json()
     assert 0.0 <= body["probability_late"] <= 1.0
     assert body["late"] == (body["probability_late"] >= body["threshold"])
-    assert body["threshold"] == 0.5
+    assert body["threshold"] == 0.35  # from models/latenet.json, fixed on validation
     assert body["unseen"] == []
     assert body["model_version"].startswith("latenet-")
 

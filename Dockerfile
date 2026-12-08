@@ -14,7 +14,7 @@ RUN pip install -r requirements.txt
 
 RUN useradd --create-home --uid 1000 app
 COPY src/ src/
-COPY models/latenet.pt models/latenet.pt
+COPY models/latenet.pt models/latenet.json models/
 USER app
 
 EXPOSE 8000

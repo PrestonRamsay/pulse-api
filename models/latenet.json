@@ -1,0 +1,325 @@
+{
+  "sidecar_version": 1,
+  "model": {
+    "name": "latenet",
+    "file": "latenet.pt",
+    "md5": "fcde379666e7ae31a779328122b4c4ea",
+    "size_bytes": 402178,
+    "framework": "pytorch",
+    "class": "LateNet (src/pulse_api/latenet_model.py, copied from Project 1)",
+    "architecture": {
+      "hidden": [
+        256,
+        128
+      ],
+      "dropout": 0.1,
+      "mlp_input_width": 82
+    },
+    "n_parameters": 93649,
+    "output": "one logit; sigmoid(logit) = probability the departure is late"
+  },
+  "label": {
+    "name": "late",
+    "definition": "actual departure strictly more than 3 minutes after the scheduled time",
+    "positive": 1
+  },
+  "decision": {
+    "threshold": 0.35,
+    "rule": "late = probability_late >= threshold",
+    "chosen_on": "validation (1-15 Sep 2026), before the single test run (Project 1 REPORT.md section 4)",
+    "not_the_checkpoint_value": "the checkpoint's config.train.threshold (0.5) only set the validation accuracy logged during training"
+  },
+  "inputs": {
+    "encoder": "src/pulse_api/latenet_data.py (encode, numeric_inputs), copied from Project 1",
+    "categorical_order": [
+      "route_id",
+      "stop_id",
+      "hour",
+      "day_of_week",
+      "point_type"
+    ],
+    "categorical": [
+      {
+        "index": 0,
+        "name": "route_id",
+        "vocab_size": 151,
+        "embedding_rows": 152,
+        "embedding_dim": 16,
+        "unknown_index": 0,
+        "known_indexes": "1..151"
+      },
+      {
+        "index": 1,
+        "name": "stop_id",
+        "vocab_size": 1146,
+        "embedding_rows": 1147,
+        "embedding_dim": 32,
+        "unknown_index": 0,
+        "known_indexes": "1..1146"
+      },
+      {
+        "index": 2,
+        "name": "hour",
+        "vocab_size": 24,
+        "embedding_rows": 25,
+        "embedding_dim": 8,
+        "unknown_index": 0,
+        "known_indexes": "1..24"
+      },
+      {
+        "index": 3,
+        "name": "day_of_week",
+        "vocab_size": 7,
+        "embedding_rows": 8,
+        "embedding_dim": 4,
+        "unknown_index": 0,
+        "known_indexes": "1..7"
+      },
+      {
+        "index": 4,
+        "name": "point_type",
+        "vocab_size": 3,
+        "embedding_rows": 4,
+        "embedding_dim": 2,
+        "unknown_index": 0,
+        "known_indexes": "1..3"
+      }
+    ],
+    "numeric_order": [
+      "direction_inbound",
+      "weekend",
+      "standard_headway",
+      "time_point_order_scaled",
+      "rate_network_7d",
+      "rate_network_14d",
+      "rate_network_28d",
+      "rate_network_56d",
+      "rate_route_7d",
+      "rate_route_14d",
+      "rate_route_28d",
+      "rate_route_56d",
+      "rate_stop_7d",
+      "rate_stop_14d",
+      "rate_stop_28d",
+      "rate_stop_56d",
+      "rate_slot_7d",
+      "rate_slot_14d",
+      "rate_slot_28d",
+      "rate_slot_56d"
+    ],
+    "n_numeric": 20,
+    "numeric": [
+      {
+        "name": "direction_inbound",
+        "from": "direction_id",
+        "transform": "1.0 if direction_id == 'Inbound' else 0.0",
+        "index": 0
+      },
+      {
+        "name": "weekend",
+        "from": "day_of_week",
+        "transform": "1.0 if day_of_week in (5, 6) else 0.0",
+        "index": 1
+      },
+      {
+        "name": "standard_headway",
+        "from": "standard_type",
+        "transform": "1.0 if standard_type == 'Headway' else 0.0",
+        "index": 2
+      },
+      {
+        "name": "time_point_order_scaled",
+        "from": "time_point_order",
+        "transform": "time_point_order (blank -> fill) / max",
+        "index": 3,
+        "fill": 4.0,
+        "max": 14.0
+      },
+      {
+        "index": 4,
+        "name": "rate_network_7d",
+        "from": "rate_network_7d",
+        "transform": "(logit(clip(p, 0.001, 0.999)) - mean) / std",
+        "mean": -0.29001668705022127,
+        "std": 0.06154512520410728
+      },
+      {
+        "index": 5,
+        "name": "rate_network_14d",
+        "from": "rate_network_14d",
+        "transform": "(logit(clip(p, 0.001, 0.999)) - mean) / std",
+        "mean": -0.2931430213141335,
+        "std": 0.04746636383812007
+      },
+      {
+        "index": 6,
+        "name": "rate_network_28d",
+        "from": "rate_network_28d",
+        "transform": "(logit(clip(p, 0.001, 0.999)) - mean) / std",
+        "mean": -0.2975695315318856,
+        "std": 0.032308271094989176
+      },
+      {
+        "index": 7,
+        "name": "rate_network_56d",
+        "from": "rate_network_56d",
+        "transform": "(logit(clip(p, 0.001, 0.999)) - mean) / std",
+        "mean": -0.30625352433583664,
+        "std": 0.018311445211532478
+      },
+      {
+        "index": 8,
+        "name": "rate_route_7d",
+        "from": "rate_route_7d",
+        "transform": "(logit(clip(p, 0.001, 0.999)) - mean) / std",
+        "mean": -0.3053789641487907,
+        "std": 0.4762608100224364
+      },
+      {
+        "index": 9,
+        "name": "rate_route_14d",
+        "from": "rate_route_14d",
+        "transform": "(logit(clip(p, 0.001, 0.999)) - mean) / std",
+        "mean": -0.3078961372763361,
+        "std": 0.46680288061769576
+      },
+      {
+        "index": 10,
+        "name": "rate_route_28d",
+        "from": "rate_route_28d",
+        "transform": "(logit(clip(p, 0.001, 0.999)) - mean) / std",
+        "mean": -0.31190485725091877,
+        "std": 0.4585380390469955
+      },
+      {
+        "index": 11,
+        "name": "rate_route_56d",
+        "from": "rate_route_56d",
+        "transform": "(logit(clip(p, 0.001, 0.999)) - mean) / std",
+        "mean": -0.32052470745627876,
+        "std": 0.45556183412484647
+      },
+      {
+        "index": 12,
+        "name": "rate_stop_7d",
+        "from": "rate_stop_7d",
+        "transform": "(logit(clip(p, 0.001, 0.999)) - mean) / std",
+        "mean": -0.3306612222879537,
+        "std": 0.7840711531558302
+      },
+      {
+        "index": 13,
+        "name": "rate_stop_14d",
+        "from": "rate_stop_14d",
+        "transform": "(logit(clip(p, 0.001, 0.999)) - mean) / std",
+        "mean": -0.33533249505024976,
+        "std": 0.791615662525585
+      },
+      {
+        "index": 14,
+        "name": "rate_stop_28d",
+        "from": "rate_stop_28d",
+        "transform": "(logit(clip(p, 0.001, 0.999)) - mean) / std",
+        "mean": -0.3403817660514988,
+        "std": 0.7899125655393159
+      },
+      {
+        "index": 15,
+        "name": "rate_stop_56d",
+        "from": "rate_stop_56d",
+        "transform": "(logit(clip(p, 0.001, 0.999)) - mean) / std",
+        "mean": -0.34986713022237764,
+        "std": 0.7864877808968535
+      },
+      {
+        "index": 16,
+        "name": "rate_slot_7d",
+        "from": "rate_slot_7d",
+        "transform": "(logit(clip(p, 0.001, 0.999)) - mean) / std",
+        "mean": -0.35777014615896147,
+        "std": 0.9064502723982266
+      },
+      {
+        "index": 17,
+        "name": "rate_slot_14d",
+        "from": "rate_slot_14d",
+        "transform": "(logit(clip(p, 0.001, 0.999)) - mean) / std",
+        "mean": -0.3686899667816657,
+        "std": 0.9672942188820859
+      },
+      {
+        "index": 18,
+        "name": "rate_slot_28d",
+        "from": "rate_slot_28d",
+        "transform": "(logit(clip(p, 0.001, 0.999)) - mean) / std",
+        "mean": -0.37636396454970306,
+        "std": 1.013965828743364
+      },
+      {
+        "index": 19,
+        "name": "rate_slot_56d",
+        "from": "rate_slot_56d",
+        "transform": "(logit(clip(p, 0.001, 0.999)) - mean) / std",
+        "mean": -0.3862979772291352,
+        "std": 1.0313831316149173
+      }
+    ],
+    "derived_at_serving": {
+      "hour": "scheduled.hour (Boston wall clock)",
+      "day_of_week": "scheduled.day_of_week, Monday = 0 (clock date, not service date)",
+      "code": "src/pulse_api/calendar_features.py, copied from Project 1 make_splits.py"
+    },
+    "history": {
+      "windows_days": [
+        7,
+        14,
+        28,
+        56
+      ],
+      "smoothing": 20.0,
+      "rule": "late rates from service days strictly before the trip's own"
+    }
+  },
+  "training": {
+    "project1_commit": "fae87aed056af2436a31232f23925b4107a4881b",
+    "mlflow_run": {
+      "name": "latenet_final",
+      "id": "1ac5d21372764130872211dab3d2fb77",
+      "experiment": "pulse-late-3min"
+    },
+    "config": "configs/latenet_final.yaml (saved in the checkpoint with run_name 'final')",
+    "trained": "2026-11-23",
+    "seed": 0,
+    "train_window": "2026-07-15 to 2026-08-31 (July 1-14 used only as history burn-in)",
+    "validation_window": "2026-09-01 to 2026-09-15",
+    "test_window": "2026-09-16 to 2026-09-30",
+    "rows": {
+      "train": 3717368,
+      "validation": 1155247
+    },
+    "data_dvc_md5": {
+      "train": "9c76528a5a338970f93ee5e6e3928ce2",
+      "val": "e381cfc557b368f1f9360888e12f3d02",
+      "test": "b58c1d86758c22e0863529294b79a3cc"
+    },
+    "best_epoch": 1
+  },
+  "scores": {
+    "validation": {
+      "auc_roc": 0.7163,
+      "pr_auc": 0.696,
+      "accuracy_at_threshold": 0.656,
+      "recall_at_threshold": 0.684,
+      "share_flagged_at_threshold": 0.523
+    },
+    "test": {
+      "auc_roc": 0.7419,
+      "pr_auc": 0.7152,
+      "accuracy_at_threshold": 0.6707,
+      "recall_at_threshold": 0.5487,
+      "precision_at_threshold": 0.7042,
+      "share_flagged_at_threshold": 0.376
+    },
+    "known_issue": "ranking holds on later data but the probability level drops (test mean prediction 0.311 against 0.483 actual); no recalibration is applied"
+  }
+}
