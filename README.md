@@ -10,7 +10,8 @@ Given one scheduled departure at a timepoint, it returns the chance that the bus
 src/pulse_api/
   latenet_model.py   the model class, copied verbatim from Project 1 (only the import line changed)
   latenet_data.py    the encoder (encode, logit, numeric_inputs), copied verbatim from Project 1
-  model.py           loads models/latenet.pt once and scores with the two files above
+  calendar_features.py  hour and day_of_week from the scheduled time, copied verbatim from Project 1
+  model.py           loads models/latenet.pt once at startup and scores with the files above
   schemas.py         request and response bodies (pydantic)
   security.py        the API key (X-API-Key header, value from the API_KEY env variable)
   main.py            the FastAPI app and routes
@@ -21,11 +22,28 @@ Dockerfile
 requirements.txt     every version pinned; torch is installed separately
 ```
 
-The model class and encoder are not rewritten: if a service prediction ever disagrees with a
-notebook, both sides ran the same encoding code. `tests/test_api.py` checks five real
-validation rows against the probabilities Project 1's own code gave for them
-(`tests/data/project1_examples.json`, made by `tests/data/make_project1_examples.py` in the
-Project 1 repo).
+The model class, encoder and calendar features are not rewritten: if a service prediction ever
+disagrees with a notebook, both sides ran the same encoding code. `tests/test_api.py` checks five
+real validation rows (one of them after midnight) against the probabilities Project 1's own code
+gave for them (`tests/data/project1_examples.json`, made by `tests/data/make_project1_examples.py`
+in the Project 1 repo).
+
+### Four things checked by hand
+
+- **The model loads once, at startup** (`lifespan` in `main.py`), never in a request handler.
+  `/predict` gets the already-loaded model through a dependency.
+- **Every feature is computed the way training computed it.** The request carries the
+  `scheduled` time, and Project 1's own `add_calendar_features` derives `hour` and
+  `day_of_week` from it. That matters after midnight: training used the clock date, so a 00:24
+  trip on Tuesday's service counts as Wednesday, hour 0 (tested). Unseen categories go to index 0,
+  a blank `time_point_order` takes the training median, and the rates are logit-standardized with
+  the training means, all inside the copied `encode` and `numeric_inputs`.
+- **`/health` tells the truth:** 200 with `model_loaded: true` only when the model is in memory,
+  otherwise 503 with `model_loaded: false`, and `/predict` refuses with 503 too (tested by
+  removing the model from a running app).
+- **It listens on every interface inside the container** (`--host 0.0.0.0` in the Dockerfile
+  `CMD`; the container log says `Uvicorn running on http://0.0.0.0:8000`), which is why the
+  requests below reach it from the host.
 
 ## API
 
@@ -35,11 +53,24 @@ Project 1 repo).
 | POST | `/predict` | `X-API-Key` | one departure in, `probability_late` and `late` out |
 | GET | `/docs` | no | interactive OpenAPI docs |
 
-Request body (`scripts/example_request.json` is a full one): `route_id`, `stop_id`, `hour` (0-23),
-`day_of_week` (0 = Monday), `point_type` (Startpoint/Midpoint/Endpoint), `direction_id`
-(Inbound/Outbound), `standard_type` (Headway/Schedule), `time_point_order` (optional), and the 16
-recent late rates `rate_{network,route,stop,slot}_{7,14,28,56}d`, each 0-1. Every input is known
-before the trip runs; unknown fields (such as `delay_min`) are rejected with 422.
+Only `/predict` needs the key: `/health` stays open so Docker (and later nginx) can check the
+container without a secret, and `/docs` shows only the schema.
+
+Request body (`scripts/example_request.json` is a full one). The fields are the model's inputs
+from the ML spec (section 3), under the spec's own names:
+
+| Field | Type | Notes |
+|---|---|---|
+| `route_id`, `stop_id` | text | MBTA ids, e.g. `"238"`, `"41031"`; unseen ones are allowed and listed in `unseen` |
+| `scheduled` | date-time | scheduled departure; no offset = Boston local time, with an offset it is converted |
+| `point_type` | `Startpoint` / `Midpoint` / `Endpoint` | timepoint position |
+| `direction_id` | `Inbound` / `Outbound` | |
+| `standard_type` | `Headway` / `Schedule` | |
+| `time_point_order` | number, 1 or more, optional | blank uses the training median (4) |
+| `rate_{network,route,stop,slot}_{7,14,28,56}d` | 16 numbers, 0-1 | recent late rates from earlier service days |
+
+Every input is known before the trip runs. Anything else, such as `delay_min`, is rejected.
+A bad request gets a 422 that lists each problem as `{"field": ..., "problem": ...}`.
 
 Response: `probability_late`, `late` (probability at or above `threshold`, 0.5 as trained),
 `unseen` (route, stop etc. the model never saw in training; they are scored as "unknown"), and
@@ -47,7 +78,7 @@ Response: `probability_late`, `late` (probability at or above `threshold`, 0.5 a
 
 **Limit for now:** the caller sends the 16 late rates. In Project 1 they are computed each
 morning from earlier days of LAMP data; a lookup that fills them in server-side from
-route/stop/hour is a later step, not part of Task 1.
+route, stop and scheduled time is a later step, not part of Task 1.
 
 ## Run it
 
@@ -75,38 +106,86 @@ The key is never in the code or the image: the container refuses to start withou
 
 ## Evidence
 
-Recorded 2026-12-08 on a Windows 11 laptop (Intel CPU, no GPU), Docker 29.8.1,
-image `pulse-api:0.1.0` (1.65 GB, about 195 MiB RAM in use while serving).
+Recorded 2026-12-08 on a Windows 11 laptop (Intel CPU, no GPU), Docker 29.8.1, image
+`pulse-api:0.1.0` (1.65 GB; about 200 MiB of memory in use while serving; container health check
+`healthy`; log line `Uvicorn running on http://0.0.0.0:8000`). Every response below came from the
+running container, called from the host with `curl` (date and server headers trimmed).
 
-**Tests: 23 passed** (`venv\Scripts\python -m pytest`), all against the real `latenet.pt`:
-Project 1 parity on 5 validation rows (within 1e-5), response shape and threshold, repeat calls
-identical, late rates move the prediction, unseen route still scored, health without a key,
-401 for a missing or wrong key, 422 for bad hours, days, rates, categories, a missing rate, or
-a post-trip field.
+**Tests: 29 passed** (`venv\Scripts\python -m pytest`), all against the real `latenet.pt`,
+nothing mocked: Project 1 parity on 5 validation rows (within 1e-5), after-midnight calendar
+features, UTC offset handling, response shape and threshold, repeat calls identical, late rates
+move the prediction, unseen route still scored, `/health` truthful with and without the model,
+401 for a missing or wrong key, 422 for bad times, categories, rates, a missing rate or a
+post-trip field, and that the copied code is Project 1's.
 
-**The container answers** (`docker run`, then a real request; container health check: `healthy`):
+### One real prediction
 
-```
-GET /health                     -> {"status":"ok","model_loaded":true,"model_version":"latenet-fcde3796"}
-POST /predict (no key)          -> 401
-POST /predict (example request) -> HTTP/1.1 200 OK
-                                   x-process-time-ms: 7.76
-                                   {"probability_late":0.9617824554443359,"late":true,"threshold":0.5,
-                                    "unseen":[],"model_version":"latenet-fcde3796"}
-```
-
-The example is route 238, stop 41031, Midpoint, 19:00 on Tuesday 15 Sep 2026 (validation). It
-really was late. Project 1's own code gives 0.9617823 for the same row, so the container agrees
-to 7 decimal places.
-
-**Latency** (`scripts/latency.py --repeats 500`, one request at a time after 10 warm-up calls):
+`scripts/example_request.json`: route 238, stop 41031, Outbound, Midpoint, scheduled
+2026-09-15 19:35 (a validation day; the bus really was late).
 
 ```
-round trip (client)  n=500  median   6.64 ms  p95   7.70 ms  max  15.78 ms
-server time          n=500  median   4.21 ms  p95   4.78 ms  max   6.38 ms
-PASS: round-trip p95 7.70 ms against the 200 ms bar
+POST /predict   X-API-Key: <key>
+
+HTTP/1.1 200 OK
+content-type: application/json
+x-process-time-ms: 41.80
+
+{"probability_late":0.9617824554443359,"late":true,"threshold":0.5,"unseen":[],"model_version":"latenet-fcde3796"}
 ```
 
-"Round trip" is what a client on the same machine sees (HTTP, JSON, Docker's port forwarding);
-"server time" is measured inside the app from request in to response out (`X-Process-Time-Ms`).
-Model loading happens once at startup and is not in these numbers.
+Project 1's own code gives 0.9617823 for the same row, so the container agrees to 7 decimal
+places. (41.8 ms was this first, cold call; warm calls are below.)
+
+```
+GET /health
+
+HTTP/1.1 200 OK
+{"status":"ok","model_loaded":true,"model_version":"latenet-fcde3796"}
+```
+
+### 401: no key, wrong key
+
+```
+POST /predict   (no X-API-Key header)
+
+HTTP/1.1 401 Unauthorized
+www-authenticate: APIKey
+{"detail":"missing or wrong API key"}
+
+POST /predict   X-API-Key: wrong-key
+
+HTTP/1.1 401 Unauthorized
+www-authenticate: APIKey
+{"detail":"missing or wrong API key"}
+```
+
+### 422: bad input
+
+The example request with five things broken at once: `scheduled` is `"not a time"`,
+`point_type` is `"Somewhere"`, `rate_route_28d` is missing, `rate_slot_7d` is 1.5, and a
+post-trip field `delay_min` was added.
+
+```
+HTTP/1.1 422 Unprocessable Entity
+{"detail":"invalid input","errors":[
+  {"field":"scheduled","problem":"Input should be a valid datetime or date, invalid character in year"},
+  {"field":"point_type","problem":"Input should be 'Startpoint', 'Midpoint' or 'Endpoint'"},
+  {"field":"rate_route_28d","problem":"Field required"},
+  {"field":"rate_slot_7d","problem":"Input should be less than or equal to 1"},
+  {"field":"delay_min","problem":"Extra inputs are not permitted"}]}
+```
+
+### Latency of a single prediction, through the container
+
+`scripts/latency.py --repeats 500`: one request at a time from the host to the container, after
+10 warm-up calls.
+
+```
+round trip (client)  n=500  median   7.88 ms  p95   8.72 ms  max  14.55 ms
+server time          n=500  median   5.44 ms  p95   5.97 ms  max   8.27 ms
+PASS: round-trip p95 8.72 ms against the 200 ms bar
+```
+
+"Round trip" is what a client on the same machine sees (HTTP, JSON and Docker's port forwarding
+included); "server time" is measured inside the app from request in to response out
+(`X-Process-Time-Ms`). Loading the model happens once at startup and is not in these numbers.

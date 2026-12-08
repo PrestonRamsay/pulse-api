@@ -8,11 +8,13 @@ import numpy as np
 import pandas as pd
 import torch
 
+from pulse_api.calendar_features import add_calendar_features
 from pulse_api.latenet_data import CATEGORICAL, encode, numeric_inputs
 from pulse_api.latenet_model import load_latenet
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_MODEL_PATH = ROOT / "models" / "latenet.pt"
+LOCAL_TZ = "America/New_York"  # training timestamps are Boston wall-clock time, no offset
 
 
 class LateModel:
@@ -30,8 +32,16 @@ class LateModel:
         torch.set_num_threads(1)  # one small request at a time; extra threads only add overhead
 
     def frame(self, trip: dict) -> pd.DataFrame:
-        """One request as the one-row DataFrame the Project 1 encoder expects."""
-        return pd.DataFrame([trip])
+        """One request as the one-row DataFrame the Project 1 encoder expects.
+
+        `scheduled` becomes a Boston wall-clock timestamp with no offset, the form training
+        used, and Project 1's add_calendar_features derives hour and day_of_week from it."""
+        scheduled = pd.Timestamp(trip["scheduled"])
+        if scheduled.tzinfo is not None:
+            scheduled = scheduled.tz_convert(LOCAL_TZ).tz_localize(None)
+        df = pd.DataFrame([{**trip, "scheduled": scheduled}])
+        df["scheduled"] = df["scheduled"].astype("datetime64[us]")
+        return add_calendar_features(df)
 
     def unseen(self, df: pd.DataFrame) -> list[str]:
         """Categorical inputs not in the training vocabulary (they encode to index 0)."""

@@ -67,8 +67,9 @@ def test_key_required(client, trip, headers):
 
 
 @pytest.mark.parametrize("change", [
-    {"hour": 24},
-    {"day_of_week": 7},
+    {"scheduled": "not a time"},
+    {"scheduled": "2026-09-15T25:00:00"},
+    {"hour": 19},                # hour and day_of_week are derived from scheduled, not sent
     {"rate_slot_7d": 1.5},
     {"point_type": "Somewhere"},
     {"direction_id": "Up"},
@@ -82,3 +83,41 @@ def test_bad_input_rejected(client, auth, trip, change):
 def test_missing_rate_rejected(client, auth, trip):
     del trip["rate_route_28d"]
     assert client.post("/predict", json=trip, headers=auth).status_code == 422
+
+
+def test_422_names_the_field(client, auth, trip):
+    body = client.post("/predict", json={**trip, "rate_slot_7d": 1.5}, headers=auth).json()
+    assert body["detail"] == "invalid input"
+    assert body["errors"] == [{"field": "rate_slot_7d", "problem": "Input should be less than or equal to 1"}]
+
+
+def test_after_midnight_uses_clock_date(client, trip):
+    """Training took hour and day_of_week from the scheduled clock time (Project 1
+    make_splits.add_calendar_features): 00:24 on Wednesday's date is Wednesday, hour 0,
+    even though the trip belongs to Tuesday's service."""
+    late_night = next(e for e in EXAMPLES if e["training_hour"] == 0)
+    model = client.app.state.model
+    df = model.frame(late_night["request"])
+    assert int(df["hour"].iloc[0]) == late_night["training_hour"] == 0
+    assert int(df["day_of_week"].iloc[0]) == late_night["training_day_of_week"] == 2
+
+
+def test_utc_offset_is_converted_to_boston(client, auth, trip):
+    """19:35 in Boston on 15 Sep (EDT, UTC-4) is 23:35 UTC: same departure, same answer."""
+    local = {**trip, "scheduled": "2026-09-15T19:35:00"}
+    utc = {**trip, "scheduled": "2026-09-15T23:35:00Z"}
+    a = client.post("/predict", json=local, headers=auth).json()["probability_late"]
+    b = client.post("/predict", json=utc, headers=auth).json()["probability_late"]
+    assert a == b
+
+
+def test_health_tells_the_truth_without_model(client, auth, trip):
+    """If the model is not in memory, /health says so (503) and /predict refuses."""
+    saved, client.app.state.model = client.app.state.model, None
+    try:
+        r = client.get("/health")
+        assert r.status_code == 503
+        assert r.json()["model_loaded"] is False
+        assert client.post("/predict", json=trip, headers=auth).status_code == 503
+    finally:
+        client.app.state.model = saved

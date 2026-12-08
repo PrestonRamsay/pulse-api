@@ -1,5 +1,6 @@
 """Request and response bodies for the prediction API."""
 
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -18,8 +19,11 @@ class TripInput(BaseModel):
 
     route_id: str = Field(min_length=1, examples=["238"])
     stop_id: str = Field(min_length=1, examples=["41031"])
-    hour: int = Field(ge=0, le=23, description="Hour of the scheduled time, 0-23.")
-    day_of_week: int = Field(ge=0, le=6, description="Service date's weekday, 0 = Monday.")
+    scheduled: datetime = Field(
+        examples=["2026-09-15T19:42:00"],
+        description="Scheduled departure at this timepoint. Without a UTC offset it is read as "
+                    "Boston local time; with one it is converted to Boston time. The model's hour "
+                    "and day_of_week come from it, as in training.")
     point_type: Literal["Startpoint", "Midpoint", "Endpoint"]
     direction_id: Literal["Inbound", "Outbound"]
     standard_type: Literal["Headway", "Schedule"]
@@ -53,6 +57,6 @@ class Prediction(BaseModel):
 
 
 class Health(BaseModel):
-    status: Literal["ok"]
+    status: Literal["ok", "unavailable"]
     model_loaded: bool
-    model_version: str
+    model_version: str | None
